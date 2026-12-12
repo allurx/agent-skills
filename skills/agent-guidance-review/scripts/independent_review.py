@@ -223,6 +223,33 @@ def message_text(item):
     return "".join(text_blocks(item))
 
 
+def setting_label(value):
+    # Only report setting identifiers, never free-form text or nested policy data.
+    if value is None:
+        return "<missing>"
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._:/-]+", value):
+        return value
+    return "<unexpected value>"
+
+
+def verify_turn_context(context, turn, model, effort):
+    sandbox = context.get("sandbox_policy")
+    checks = [
+        ("model", model, context.get("model")),
+        ("sandbox_policy.type", "read-only", sandbox.get("type") if isinstance(sandbox, dict) else None),
+        ("approval_policy", "never", context.get("approval_policy")),
+    ]
+    if effort:
+        checks.append(("effort", effort, context.get("effort")))
+
+    differences = [
+        f"{name} expected {setting_label(expected)}, got {setting_label(actual)}"
+        for name, expected, actual in checks if actual != expected
+    ]
+    if differences:
+        raise ValueError(f"Turn {turn} settings mismatch ({' | '.join(differences)}).")
+
+
 def verify(profile, tid, turns, model, effort, sources, references=()):
     logs = list((profile / "sessions").rglob("*" + tid + "*.jsonl"))
     require(len(logs) == 1, "Cannot identify a unique persisted rollout for this thread.")
@@ -234,13 +261,14 @@ def verify(profile, tid, turns, model, effort, sources, references=()):
             row["payload"].get("type") in ("task_complete", "turn_complete")]
     require(len(ends) == len(turns), "Unexpected number of completed turns in this rollout.")
     start = 0
-    for (prompt, reply), end in zip(turns, ends):
+    for turn, ((prompt, reply), end) in enumerate(zip(turns, ends), start=1):
         segment = rows[start:end + 1]
         start = end + 1
         contexts = [r["payload"] for r in segment if r.get("type") == "turn_context"]
-        require(contexts and all(c.get("model") == model and c.get("sandbox_policy", {}).get("type") == "read-only"
-                and c.get("approval_policy") == "never" and (not effort or c.get("effort") == effort)
-                for c in contexts), "Recorded model, reasoning or read-only permissions did not match.")
+        require(contexts, f"Turn {turn} is missing its turn_context record.")
+        for context in contexts:
+            verify_turn_context(context, turn, model, effort)
+
         events = [r["payload"] for r in segment if r.get("type") == "event_msg"]
         require(not any(e.get("type") == "model_reroute" for e in events), "The run reported a model reroute.")
         items = [r["payload"] for r in segment if r.get("type") == "response_item"]
@@ -307,7 +335,8 @@ def main():
             # The goal may confirm a single preference. Reject wrappers and whole documents.
             check_clean([goal], (), audited)
 
-        cli.extend(["-m", args.model, "-s", "read-only", "-a", "never",
+        # The top-level -a flag can affect prompt-input without reaching exec.
+        cli.extend(["-m", args.model, "-s", "read-only", "-c", 'approval_policy="never"',
                     "-c", "skills.include_instructions=false", "-c", "memories.use_memories=false",
                     "-c", "project_doc_max_bytes=0", "--disable", "multi_agent", "--disable", "multi_agent_v2",
                     "--disable", "shell_tool"])

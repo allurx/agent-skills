@@ -1,11 +1,13 @@
 """Regression cases for the independent reviewer's isolation checks and diagnostics."""
 
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import independent_review
@@ -24,6 +26,102 @@ OTHER_RULE = (
 
 def message(role, text):
     return {"type": "message", "role": role, "content": [{"type": "input_text", "text": text}]}
+
+
+class ReviewCommandTests(unittest.TestCase):
+    def test_approval_config_reaches_probe_exec_and_resume(self):
+        thread_id = "40781091-aaab-4af3-948e-e1445d925655"
+        argv = ["review", "run", "--model", "test-model", "--global-file", "AGENTS.md", "--skills-dir", "skills"]
+
+        def run_cli(args, **kwargs):
+            if "debug" in args:
+                output = json.dumps([message("user", args[-1])])
+            else:
+                events = [
+                    {"type": "thread.resumed" if "resume" in args else "thread.started", "thread_id": thread_id},
+                    {"type": "item.completed", "item": {"type": "agent_message", "text": "answer"}},
+                    {"type": "turn.completed"},
+                ]
+                output = "\n".join(map(json.dumps, events))
+            return subprocess.CompletedProcess(args, 0, stdout=output.encode())
+
+        # Exercise the actual CLI argument construction without a login or session files.
+        profile = patch.multiple(
+            independent_review,
+            command=Mock(return_value=["codex"]),
+            verify_login=Mock(),
+            source_files=Mock(return_value=[("AGENTS.md", "rules")]),
+            verify=Mock(return_value={}),
+        )
+        streams = patch.multiple(sys, argv=argv, stdin=io.TextIOWrapper(io.BytesIO(b"goal")), stdout=io.StringIO())
+        with profile, streams, patch.object(subprocess, "run", side_effect=run_cli) as cli:
+            self.assertEqual(independent_review.main(), 0)
+
+        probe, first, second = [call.args[0] for call in cli.call_args_list]
+        self.assertIn("prompt-input", probe)
+        self.assertIn("exec", first)
+        self.assertIn("resume", second)
+        for args in (probe, first, second):
+            configs = [value for flag, value in zip(args, args[1:]) if flag == "-c"]
+            self.assertEqual([c for c in configs if c.startswith("approval_policy=")], ['approval_policy="never"'])
+
+
+class RecordedContextTests(unittest.TestCase):
+    def setUp(self):
+        self.context = {"model": "test-model", "effort": "high", "sandbox_policy": {"type": "read-only"},
+                        "approval_policy": "never"}
+
+    def verify(self, *turns, effort="high"):
+        rows = [{"type": "session_meta", "payload": {"id": "test-thread"}}]
+        for contexts in turns:
+            rows.extend({"type": "turn_context", "payload": ctx} for ctx in contexts)
+            rows.extend([
+                {"type": "response_item", "payload": message("user", "goal")},
+                {"type": "response_item", "payload": message("assistant", "answer")},
+                {"type": "event_msg", "payload": {"type": "task_complete"}},
+            ])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "sessions" / "test-thread.jsonl"
+            log.parent.mkdir()
+            log.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            return independent_review.verify(Path(tmp), "test-thread", [("goal", "answer")] * len(turns),
+                                             "test-model", effort, [])
+
+    def test_approval_drift_is_rejected_even_if_a_later_record_matches(self):
+        changed = dict(self.context, approval_policy="on-request", cwd="private fixture")
+        with self.assertRaises(ValueError) as error:
+            self.verify([self.context], [changed, self.context])
+        diagnostic = str(error.exception)
+        self.assertIn("Turn 2", diagnostic)
+        self.assertIn("approval_policy expected never, got on-request", diagnostic)
+        self.assertNotIn("model", diagnostic)
+        self.assertNotIn("private fixture", diagnostic)
+
+    def test_reports_all_mismatches_without_dumping_structured_data(self):
+        changed = {"model": "other", "effort": "low", "approval_policy": {"custom": "private fixture"},
+                   "sandbox_policy": {"type": "workspace-write", "writable_roots": ["private fixture"]}}
+        with self.assertRaises(ValueError) as error:
+            self.verify([changed])
+        diagnostic = str(error.exception)
+        self.assertIn("model expected test-model, got other", diagnostic)
+        self.assertIn("effort expected high, got low", diagnostic)
+        self.assertIn("sandbox_policy.type expected read-only, got workspace-write", diagnostic)
+        self.assertIn("approval_policy expected never", diagnostic)
+        self.assertNotIn("private fixture", diagnostic)
+
+    def test_missing_record_or_required_policy_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "turn_context"):
+            self.verify([])
+        del self.context["approval_policy"]
+        with self.assertRaisesRegex(ValueError, "approval_policy expected never, got <missing>"):
+            self.verify([self.context])
+
+    def test_effort_is_required_only_when_requested(self):
+        del self.context["effort"]
+        self.assertEqual(self.verify([self.context], effort=None)["verified_turns"], 1)
+        with self.assertRaisesRegex(ValueError, "effort expected high, got <missing>"):
+            self.verify([self.context])
 
 
 class TurnDiagnosticTests(unittest.TestCase):
