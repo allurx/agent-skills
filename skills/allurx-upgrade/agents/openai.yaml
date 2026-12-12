@@ -1,0 +1,7 @@
+# Copyright 2026 allurx
+# SPDX-License-Identifier: Apache-2.0
+
+interface:
+  display_name: "跨仓库版本检查与升级"
+  short_description: "检查接入 allurx-build 的工程版本差异，按授权分批升级并核验结果"
+  default_prompt: "使用 $allurx-upgrade 检查接入 allurx-build 的工程，汇总版本差异、未完成的升级和需要我决定的事项。"
