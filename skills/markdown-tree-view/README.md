@@ -4,7 +4,7 @@
 
 ## 安装
 
-运行需要 Node.js 24 或更新版本。首次安装和更新按[安装说明](docs/installation.md)执行：从源码构建时，只安装生成的 `dist/markdown-tree-view/` 完整目录。安装后无需源码、开发依赖或 npm 安装。
+运行需要 Node.js 26 或更新版本。首次安装和更新按[安装说明](docs/installation.md)执行。从源码构建时，只安装生成的 `dist/markdown-tree-view/` 完整目录。安装后无需源码、开发依赖或 npm 安装。
 
 ## 使用
 

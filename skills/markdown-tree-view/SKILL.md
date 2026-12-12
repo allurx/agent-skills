@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # Markdown 折叠树
 
-使用本 Skill 自带的 `scripts/markdown-tree-view.mjs` 执行转换。它是唯一的可执行交付文件，包含解析器、页面资源和许可证；运行仅需 Node.js 24 或更新版本，不依赖源码 checkout、同级资源或 npm 安装。不要用 AI 重写、摘要或重新分类输入内容。
+使用本 Skill 自带的 `scripts/markdown-tree-view.mjs` 执行转换。它是唯一的可执行交付文件，包含解析器、页面资源和许可证。运行仅需 Node.js 26 或更新版本，不依赖源码 checkout、同级资源或 npm 安装。不要用 AI 重写、摘要或重新分类输入内容。
 
 ## 转换与检查
 

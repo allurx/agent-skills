@@ -98,6 +98,7 @@ try {
     if (args.length > 1 || (args.length === 1 && args[0] !== "--check"))
         throw new Error("Usage: npm run build -- [--check]");
     const check = args.includes("--check");
+    const nodeMajor = Number.parseInt(readFileSync(join(root, ".node-version"), "utf8"), 10);
     const { css, script, license, faviconSvg, faviconIco } = await import("./src/assets.ts");
     const result = await build({
         absWorkingDir: root,
@@ -106,7 +107,7 @@ try {
         bundle: true,
         platform: "node",
         format: "esm",
-        target: "node24",
+        target: `node${nodeMajor}`,
         write: false,
         metafile: true,
         define: {

@@ -1,6 +1,6 @@
 # 开发
 
-本目录是维护工程；完整安装产物位于 `dist/markdown-tree-view/`，安装步骤见[安装说明](docs/installation.md)。Node.js 开发基线见 [.node-version](.node-version)。
+本目录是维护工程。完整安装产物位于 `dist/markdown-tree-view/`，安装步骤见[安装说明](docs/installation.md)。[.node-version](.node-version) 指定开发使用的 Node.js 版本，CLI 构建目标取该版本的主版本号。
 
 ## 检查与构建
 
